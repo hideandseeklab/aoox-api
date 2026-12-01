@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { RegistryClientError } from '../registry-client';
+import {
+  RegistryClientError,
+  RegistryUnreachableException,
+} from '../registry-client';
 import { RegistryService } from '../registry.service';
 import { TestRegistryResponseDto } from './test-registry.dto';
 
@@ -17,6 +20,9 @@ export class TestRegistryService {
         message: 'Registry reachable and credentials accepted',
       };
     } catch (err) {
+      if (err instanceof RegistryUnreachableException) {
+        return { ok: false, message: err.message };
+      }
       if (err instanceof RegistryClientError) {
         const message =
           err.status === 401

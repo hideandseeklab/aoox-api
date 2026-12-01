@@ -1,3 +1,5 @@
+import { ServiceUnavailableException } from '@nestjs/common';
+
 /** Minimal client for the OCI Distribution (Docker Registry HTTP API v2). */
 
 export interface RegistryCredentials {
@@ -29,6 +31,40 @@ export class RegistryClientError extends Error {
   }
 }
 
+/** A registry that answers 502/503/504 is still booting or restarting. */
+const UNAVAILABLE_STATUSES = new Set([502, 503, 504]);
+const REQUEST_TIMEOUT_MS = 20_000;
+
+/**
+ * Short, secret-free cause of a failed fetch (`ECONNREFUSED`, `ECONNRESET`,
+ * `timeout`...). Node wraps the socket error in `TypeError: fetch failed`, the
+ * code sits on `cause`. Never includes the URL. Pure.
+ */
+export function describeFetchFailure(err: unknown): string {
+  if (err instanceof Error) {
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+      return 'timeout';
+    }
+    const cause = (err as Error & { cause?: unknown }).cause;
+    if (cause && typeof cause === 'object') {
+      const code = (cause as { code?: unknown }).code;
+      if (typeof code === 'string') return code;
+    }
+    const code = (err as Error & { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  return 'connection failed';
+}
+
+/** 503 for "the registry cannot be reached right now" (e.g. it is restarting). */
+export class RegistryUnreachableException extends ServiceUnavailableException {
+  constructor(cause: string) {
+    super(
+      `The registry is not reachable right now (it may be restarting). Try again in a few seconds. (${cause})`,
+    );
+  }
+}
+
 export class RegistryClient {
   constructor(
     /** Base URL including scheme, e.g. `http://localhost:5000`. */
@@ -51,10 +87,19 @@ export class RegistryClient {
     path: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: this.headers(init.headers as Record<string, string>),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: this.headers(init.headers as Record<string, string>),
+        signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw new RegistryUnreachableException(describeFetchFailure(err));
+    }
+    if (UNAVAILABLE_STATUSES.has(res.status)) {
+      throw new RegistryUnreachableException(`HTTP ${res.status}`);
+    }
     if (!res.ok) {
       throw new RegistryClientError(
         res.status,

@@ -1,4 +1,10 @@
-import { RegistryClient } from './registry-client';
+import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  RegistryClient,
+  RegistryClientError,
+  RegistryUnreachableException,
+  describeFetchFailure,
+} from './registry-client';
 
 describe('RegistryClient', () => {
   const fetchMock = jest.fn();
@@ -66,5 +72,59 @@ describe('RegistryClient', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('http://reg/v2/a/manifests/sha256:abc');
     expect(init.method).toBe('DELETE');
+  });
+  describe('registry not reachable', () => {
+    const refused = () =>
+      Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('connect ECONNREFUSED 10.0.0.2:5000'), {
+          code: 'ECONNREFUSED',
+        }),
+      });
+
+    it('maps a refused connection to a 503 with a clear message', async () => {
+      fetchMock.mockRejectedValueOnce(refused());
+      const err: unknown = await new RegistryClient('http://user:pw@reg:5000')
+        .listRepositories()
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RegistryUnreachableException);
+      expect(err).toBeInstanceOf(ServiceUnavailableException);
+      const e = err as RegistryUnreachableException;
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).toBe(
+        'The registry is not reachable right now (it may be restarting). Try again in a few seconds. (ECONNREFUSED)',
+      );
+      expect(e.message).not.toContain('pw');
+      expect(e.message).not.toContain('reg:5000');
+    });
+
+    it('maps 502/503/504 from the registry to a 503', async () => {
+      for (const status of [502, 503, 504]) {
+        respond(status, {});
+        await expect(
+          new RegistryClient('http://reg').check(),
+        ).rejects.toBeInstanceOf(RegistryUnreachableException);
+      }
+    });
+
+    it('keeps real registry answers (401, 404, 400) as RegistryClientError', async () => {
+      for (const status of [400, 401, 404]) {
+        respond(status, {});
+        const err: unknown = await new RegistryClient('http://reg')
+          .check()
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(RegistryClientError);
+        expect((err as RegistryClientError).status).toBe(status);
+      }
+    });
+
+    it('describes failures without the URL', () => {
+      expect(describeFetchFailure(refused())).toBe('ECONNREFUSED');
+      expect(
+        describeFetchFailure(
+          Object.assign(new Error('x'), { name: 'TimeoutError' }),
+        ),
+      ).toBe('timeout');
+      expect(describeFetchFailure(new Error('x'))).toBe('connection failed');
+    });
   });
 });
