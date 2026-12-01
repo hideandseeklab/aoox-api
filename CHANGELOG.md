@@ -8,6 +8,10 @@ Versions below 1.0.0 may include breaking changes in a minor release.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-01
+
+Repairs a reverse proxy that runs without the Let's Encrypt resolver (the cause of `docker push` failing with `x509: certificate is valid for ….traefik.default` after setting a registry domain) before https hosts are labelled and at API start, and makes the registry routes answer 503 with a clear message instead of a bare 500 while the registry restarts.
+
 ### Fixed
 
 - Setting a custom domain on the self-hosted registry no longer leaves Traefik serving its built-in certificate (`docker push` failing with `x509: certificate is valid for ….traefik.default`) when the proxy was provisioned before the ACME email was set. The same hole existed for application https domains, database admin app hosts and stack domains; a shared `ProxyService.ensureAcmeResolver` now recreates a running proxy that lacks the Let's Encrypt resolver (or has another email) once, before labels that need it are applied (routed apps are down for a few seconds). Responses of `PATCH /registries/:id/domain`, `POST /applications/:id/domains` and `PATCH .../domains/:domainId` gain an additive `proxyRecreated`; deploys of apps and stacks with an https host repair an already-affected proxy too.
@@ -828,7 +832,8 @@ Read before upgrading; back up first (Settings → Infrastructure → Instance b
 - Monitoring with metrics history, disk cleanup tooling, and project/instance export-import for
   backup and migration between hosts.
 
-[Unreleased]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.0-rc.1...v0.1.0
