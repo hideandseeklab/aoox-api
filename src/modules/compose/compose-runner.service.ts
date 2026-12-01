@@ -366,6 +366,17 @@ export class ComposeRunnerService {
         : [];
     const filesMountpoint =
       mounts.length > 0 ? await prepareMounts(this.docker, app, mounts) : null;
+    // https stack hosts get `certresolver=le` labels: make sure the running
+    // host proxy has the resolver (else Traefik serves its default certificate).
+    if (action === 'deploy' && app.serviceDomains.some((d) => d.https)) {
+      await this.proxy
+        .ensureAcmeResolver(this.docker, this.proxy.localSettings)
+        .catch((err: unknown) =>
+          this.logger.warn(
+            `${app.slug}: could not check the proxy's ACME resolver: ${String(err)}`,
+          ),
+        );
+    }
     const override = renderOverride(
       app.serviceDomains,
       app.servicePorts,

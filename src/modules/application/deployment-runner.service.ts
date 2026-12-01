@@ -752,6 +752,27 @@ export class DeploymentRunnerService {
       }
       proxySettings = { ...proxySettings, dnsChallenge };
     }
+    // Labels of an ACME https host name the `le` resolver; the running proxy
+    // may predate the ACME email and have none (Traefik then serves its
+    // default certificate). Recreated once when so; never fails the deploy.
+    if (domains.some((d) => d.https && !d.customCert && !d.dns)) {
+      await this.proxy
+        .ensureAcmeResolver(docker, proxySettings)
+        .then(async (recreated) => {
+          if (recreated && log?.note) {
+            await log
+              .note(
+                "The proxy was recreated to enable Let's Encrypt certificates (it was started before the ACME email was set); routed apps were unavailable for a few seconds.",
+              )
+              .catch(() => undefined);
+          }
+        })
+        .catch((err: unknown) =>
+          this.logger.warn(
+            `${app.appName}: could not check the proxy's ACME resolver: ${String(err)}`,
+          ),
+        );
+    }
     const routerName = override?.routerName ?? app.appName;
     const hostPort = override ? override.hostPort : app.hostPort;
     // Previews never get the app's mounts: sharing its data volume with an

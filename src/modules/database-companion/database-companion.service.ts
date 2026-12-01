@@ -135,6 +135,14 @@ export class DatabaseCompanionService {
     if (host) {
       const status = await this.proxy.status();
       if (!status.running) await this.proxy.provision();
+      else if (dto.https) {
+        // The https router names the `le` resolver; recreate a proxy that
+        // predates the ACME email so it gets one (else default certificate).
+        await this.proxy.ensureAcmeResolver(
+          this.docker,
+          this.proxy.localSettings,
+        );
+      }
     }
 
     const adminPassword = tool.usesDatabaseLogin

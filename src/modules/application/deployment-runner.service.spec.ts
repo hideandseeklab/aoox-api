@@ -31,6 +31,7 @@ const nixpacksBuild = jest
 
 /** Proxy double: records the domains each container's labels are built from. */
 const labelsFor = jest.fn().mockReturnValue({});
+const ensureAcmeResolver = jest.fn().mockResolvedValue(false);
 
 /** Env resolution double: records the options so previews can be checked. */
 const envResolve = jest
@@ -239,7 +240,7 @@ describe('DeploymentRunnerService', () => {
           },
         },
         { provide: CertificateSyncService, useValue: certSync },
-        { provide: ProxyService, useValue: { labelsFor } },
+        { provide: ProxyService, useValue: { labelsFor, ensureAcmeResolver } },
         { provide: NixpacksBuilderService, useValue: { build: nixpacksBuild } },
         { provide: StaticSiteBuilderService, useValue: { build: jest.fn() } },
         {
@@ -869,6 +870,31 @@ describe('DeploymentRunnerService', () => {
         plainContainer: true,
       });
     });
+  });
+
+  it('makes sure the proxy has the ACME resolver for an https host, never for custom-cert or http-only hosts, and never fails the deploy', async () => {
+    ensureAcmeResolver.mockClear();
+    applications.domains.find.mockResolvedValueOnce([
+      { host: 'a.example.com', https: true, certificateId: null },
+    ]);
+    await runAndWait(deployment(), app());
+    expect(ensureAcmeResolver).toHaveBeenCalledTimes(1);
+
+    ensureAcmeResolver.mockClear();
+    applications.domains.find.mockResolvedValueOnce([
+      { host: 'a.example.com', https: true, certificateId: 'c1' },
+      { host: 'b.example.com', https: false, certificateId: null },
+    ]);
+    await runAndWait(deployment(), app());
+    expect(ensureAcmeResolver).not.toHaveBeenCalled();
+
+    ensureAcmeResolver.mockRejectedValueOnce(new Error('pull failed'));
+    applications.domains.find.mockResolvedValueOnce([
+      { host: 'a.example.com', https: true, certificateId: null },
+    ]);
+    const d = deployment();
+    await runAndWait(d, app());
+    expect(d.status).toBe('success');
   });
 
   it('tells the proxy which domains serve an uploaded certificate (so they never ask ACME)', async () => {

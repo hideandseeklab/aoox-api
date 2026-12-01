@@ -35,6 +35,14 @@ export interface AddDomainResult {
    */
   proxyAutoProvisioned: boolean;
   /**
+   * True when the proxy was already running but without a Let's Encrypt
+   * resolver for the configured ACME email (provisioned before the email
+   * existed), so it was recreated once to get it: routed apps on that daemon
+   * were down for a few seconds. Without this https hosts would be served
+   * with Traefik's built-in default certificate.
+   */
+  proxyRecreated: boolean;
+  /**
    * Set when the domain has a DNS connection but the record could not be
    * created as asked (existing record, no zone, provider error). The domain
    * itself was added regardless. Null when all is well or DNS is not managed.
@@ -126,6 +134,16 @@ export class AddDomainService {
     if (proxyAutoProvisioned) {
       await this.proxy.provisionOn(docker, settings);
     }
+    // The labels will name the `le` resolver for an ACME https host: make sure
+    // the running proxy really has it (a proxy provisioned just above does).
+    // Uploaded certificates and DNS-01 hosts do not depend on it.
+    const proxyRecreated =
+      !proxyAutoProvisioned &&
+      domain.https &&
+      !certificate &&
+      certMode === 'http'
+        ? await this.proxy.ensureAcmeResolver(docker, settings)
+        : false;
     // The certificate must be in the proxy's volume (and the proxy able to
     // load it) before the router that refers to it appears.
     if (certificate) {
@@ -173,6 +191,7 @@ export class AddDomainService {
       ),
       conflicts,
       proxyAutoProvisioned,
+      proxyRecreated,
       dnsWarning: dns && dns.status !== 'ok' ? dns.message : null,
     };
   }

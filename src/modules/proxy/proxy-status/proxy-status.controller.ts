@@ -34,6 +34,7 @@ export class ProxyStatusController {
         httpPort: s.httpPort,
         httpsPort: s.httpsPort,
         acmeEmail: s.acmeEmail,
+        acmeResolverEmail: null,
         customCerts: false,
         dnsChallenge: false,
         readTimeout: null,

@@ -30,6 +30,7 @@ function makeService(opts: {
     },
     statusOn: jest.fn().mockResolvedValue({ running: opts.proxyRunning }),
     provisionOn: jest.fn().mockResolvedValue(undefined),
+    ensureAcmeResolver: jest.fn().mockResolvedValue(false),
   };
   const dockerHandle = { label: 'local' };
   const remote = { forServer: jest.fn().mockResolvedValue(dockerHandle) };
@@ -104,6 +105,53 @@ describe('AddDomainService', () => {
     expect(result.proxyAutoProvisioned).toBe(false);
     expect(proxy.provisionOn).not.toHaveBeenCalled();
     expect(runner.applyRuntimeConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it('recreates a running proxy that lacks the ACME resolver for an https host and says so', async () => {
+    const { service, proxy, runner, dockerHandle } = makeService({
+      proxyRunning: true,
+    });
+    proxy.ensureAcmeResolver.mockResolvedValueOnce(true);
+    const result = await service.execute('owner1', 'app1', {
+      host: 'app.example.com',
+      https: true,
+    });
+    expect(proxy.ensureAcmeResolver).toHaveBeenCalledWith(
+      dockerHandle,
+      proxy.localSettings,
+    );
+    expect(result.proxyRecreated).toBe(true);
+    expect(runner.applyRuntimeConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask for the resolver for http hosts or a proxy it just provisioned', async () => {
+    const http = makeService({ proxyRunning: true });
+    const r1 = await http.service.execute('owner1', 'app1', {
+      host: 'a.example.com',
+    });
+    expect(http.proxy.ensureAcmeResolver).not.toHaveBeenCalled();
+    expect(r1.proxyRecreated).toBe(false);
+    const fresh = makeService({ proxyRunning: false });
+    await fresh.service.execute('owner1', 'app1', {
+      host: 'b.example.com',
+      https: true,
+    });
+    expect(fresh.proxy.ensureAcmeResolver).not.toHaveBeenCalled();
+  });
+
+  it('uses the remote server settings for an https host of a remote app', async () => {
+    const { service, proxy, dockerHandle } = makeService({
+      proxyRunning: true,
+      serverId: 'server1',
+    });
+    await service.execute('owner1', 'app1', {
+      host: 'app.example.com',
+      https: true,
+    });
+    expect(proxy.ensureAcmeResolver).toHaveBeenCalledWith(
+      dockerHandle,
+      expect.objectContaining({ httpPort: 8080, httpsPort: 8443 }),
+    );
   });
 
   it('auto-provisions the proxy when it is not running yet', async () => {

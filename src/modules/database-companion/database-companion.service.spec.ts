@@ -121,6 +121,7 @@ function makeService(
     },
     status: jest.fn().mockResolvedValue({ running: opts.proxyRunning ?? true }),
     provision: jest.fn().mockResolvedValue(undefined),
+    ensureAcmeResolver: jest.fn().mockResolvedValue(false),
     labelsFor: jest.fn(
       (router: string, port: number, d: { host: string; https: boolean }[]) =>
         d.length
@@ -242,6 +243,22 @@ describe('DatabaseCompanionService', () => {
       });
       await flush();
       expect(proxy.provision).toHaveBeenCalledTimes(1);
+    });
+
+    it('recreates a running proxy without the ACME resolver for an https domain only', async () => {
+      const a = makeService({ proxyRunning: true });
+      await a.service.create(makeDb(), {
+        tool: 'adminer',
+        host: 'db.example.com',
+        https: true,
+      });
+      expect(a.proxy.ensureAcmeResolver).toHaveBeenCalledTimes(1);
+      const b = makeService({ proxyRunning: true });
+      await b.service.create(makeDb(), {
+        tool: 'adminer',
+        host: 'db.example.com',
+      });
+      expect(b.proxy.ensureAcmeResolver).not.toHaveBeenCalled();
     });
 
     it('leaves no row behind when provisioning the proxy fails', async () => {

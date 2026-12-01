@@ -44,6 +44,7 @@ function make(
       .fn()
       .mockResolvedValue({ running: opts.proxyRunning ?? true }),
     provisionOn: jest.fn().mockResolvedValue(undefined),
+    ensureAcmeResolver: jest.fn().mockResolvedValue(false),
   };
   const certs = {
     findOrFail: jest.fn().mockResolvedValue(CERT),
@@ -160,6 +161,29 @@ describe('UpdateDomainService', () => {
     const t = make(row(), { proxyRunning: false });
     await t.svc.execute('owner', 'app1', 'd1', { certificateId: CERT.id });
     expect(t.proxy.provisionOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('back to ACME: makes sure the running proxy has the resolver and reports a recreate', async () => {
+    const t = make(row({ certificateId: CERT.id }));
+    t.proxy.ensureAcmeResolver.mockResolvedValueOnce(true);
+    const dto = await t.svc.execute('owner', 'app1', 'd1', {
+      certificateId: null,
+    });
+    expect(t.proxy.ensureAcmeResolver).toHaveBeenCalledWith(
+      t.handle,
+      t.proxy.localSettings,
+    );
+    expect(dto.proxyRecreated).toBe(true);
+    // before the labels are applied
+    expect(t.proxy.ensureAcmeResolver.mock.invocationCallOrder[0]).toBeLessThan(
+      t.runner.applyRuntimeConfig.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('assigning an uploaded certificate does not need the ACME resolver', async () => {
+    const t = make(row());
+    await t.svc.execute('owner', 'app1', 'd1', { certificateId: CERT.id });
+    expect(t.proxy.ensureAcmeResolver).not.toHaveBeenCalled();
   });
 
   it('on a remote app syncs that server, not the host', async () => {

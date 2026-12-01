@@ -50,7 +50,7 @@ export class UpdateDomainService {
     applicationId: string,
     domainId: string,
     dto: UpdateDomainDto,
-  ): Promise<DomainDto> {
+  ): Promise<DomainDto & { proxyRecreated?: boolean }> {
     const app = await this.applications.findOwnedOrFail(applicationId, ownerId);
     const domain = await this.applications.domains.findOne({
       where: { id: domainId, applicationId: app.id },
@@ -206,7 +206,22 @@ export class UpdateDomainService {
       await this.domainDns.sync(app, domain, dto.dnsOverwrite === true);
     }
 
+    let proxyRecreated = false;
     if (certificateChanged || middlewaresChanged || certModeChanged) {
+      // An ACME https host (back to automatic, or a new ACME mode) will be
+      // labelled with the `le` resolver: the running proxy must have it, else
+      // Traefik serves its default certificate.
+      if (
+        domain.https &&
+        nextCertificateId === null &&
+        nextCertMode === 'http'
+      ) {
+        const docker = await this.remote.forServer(app.serverId);
+        const settings = app.serverId
+          ? proxySettingsOf(await this.servers.findOrFail(app.serverId))
+          : this.proxy.localSettings;
+        proxyRecreated = await this.proxy.ensureAcmeResolver(docker, settings);
+      }
       // Certificate, middleware or ACME mode change: the maintenance routers follow it.
       await this.maintenance
         .refresh(app.id)
@@ -218,12 +233,13 @@ export class UpdateDomainService {
       // The router labels change (secure vs secure-custom): recreate, no rebuild.
       await this.runner.applyRuntimeConfig(app);
     }
-    return toDomainDto(
+    const view = toDomainDto(
       { ...domain, certificateId: nextCertificateId },
       certificate?.name ??
         (nextCertificateId ? await this.nameOf(nextCertificateId) : null),
       await this.domainDns.connectionName(nextDnsConnection),
     );
+    return proxyRecreated ? { ...view, proxyRecreated } : view;
   }
 
   /** Name of the certificate that stays assigned when only middlewares change. */

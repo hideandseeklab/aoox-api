@@ -68,6 +68,14 @@ export interface ProxyStatus {
   httpsPort: number;
   acmeEmail: string | null;
   /**
+   * The ACME email the RUNNING container was created with (read from its
+   * command), null = it has no Let's Encrypt resolver or is not installed.
+   * Differs from `acmeEmail` when the email was configured after the proxy was
+   * provisioned: https hosts then get Traefik's default certificate until the
+   * proxy is recreated (saving a domain does that automatically).
+   */
+  acmeResolverEmail: string | null;
+  /**
    * Whether this proxy container can serve uploaded certificates (file
    * provider + cert volume). False for proxies created by an older aoox; they
    * are recreated once, automatically, when the first custom certificate is
@@ -214,6 +222,7 @@ export class ProxyService {
       httpPort: settings.httpPort,
       httpsPort: settings.httpsPort,
       acmeEmail: settings.acmeEmail,
+      acmeResolverEmail: inspect ? ProxyService.acmeEmailOf(inspect) : null,
       customCerts: inspect ? ProxyService.supportsCustomCerts(inspect) : false,
       dnsChallenge: inspect
         ? ProxyService.supportsDnsChallenge(inspect)
@@ -345,6 +354,39 @@ export class ProxyService {
       ProxyService.acmeEmailOf(inspect),
       wanted,
     );
+  }
+
+  private readonly acmeQueues = new Map<string, Promise<unknown>>();
+
+  /**
+   * Call before relying on labels with `certresolver=le` (an https host routed
+   * through this proxy). Labels are built from `settings.acmeEmail` (env or the
+   * server row), but what serves the certificate is the RUNNING container: one
+   * provisioned before the email existed (or with another one) has no `le`
+   * resolver, and Traefik then silently serves its built-in default
+   * certificate. When an email is configured and the running proxy lacks it,
+   * recreate the proxy once (same mechanics as the panel domain). No email,
+   * a proxy that is stopped/missing, or one that already matches: untouched.
+   * Serialised per daemon so concurrent callers recreate at most once.
+   * Returns true when the proxy was recreated (routed apps were down briefly).
+   */
+  ensureAcmeResolver(
+    docker: DockerHandle,
+    settings: ProxySettings,
+  ): Promise<boolean> {
+    const wanted = settings.acmeEmail;
+    if (!wanted) return Promise.resolve(false);
+    const key = docker.engine.target;
+    const run = (this.acmeQueues.get(key) ?? Promise.resolve()).then(
+      () => this.recreateWithAcme(docker, wanted, settings),
+      () => this.recreateWithAcme(docker, wanted, settings),
+    );
+    const tail = run.catch(() => undefined);
+    this.acmeQueues.set(key, tail);
+    void tail.then(() => {
+      if (this.acmeQueues.get(key) === tail) this.acmeQueues.delete(key);
+    });
+    return run;
   }
 
   /**

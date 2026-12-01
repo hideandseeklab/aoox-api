@@ -99,6 +99,7 @@ describe('ComposeRunnerService', () => {
     secrets: ['pw'],
   });
   const broadcast = jest.fn().mockResolvedValue(undefined);
+  const ensureAcmeResolver = jest.fn().mockResolvedValue(false);
   // Run history: `create` echoes the draft, `save` gives it an id.
   const runUpdate = jest.fn<Promise<void>, [string, Record<string, unknown>]>();
   runUpdate.mockResolvedValue(undefined);
@@ -123,6 +124,8 @@ describe('ComposeRunnerService', () => {
     { broadcast } as unknown as NotificationService,
     { get: () => 'https://panel' } as unknown as ConfigService,
     {
+      localSettings: { httpPort: 80, httpsPort: 443, acmeEmail: 'a@b.c' },
+      ensureAcmeResolver,
       labelsFor: (n: string, p: number) => ({
         'traefik.enable': 'true',
         port: String(p),
@@ -556,6 +559,31 @@ describe('ComposeRunnerService', () => {
       `[ -f /var/lib/docker/volumes/v/_data/src/'sub'/${OVERRIDE_FILE} ] && OVERRIDE=`,
     );
     expect(script).toContain('$OVERRIDE stop');
+  });
+
+  it('makes sure the host proxy has the ACME resolver before https stack hosts are labelled (deploy only)', async () => {
+    const https = [
+      { service: 'web', port: 80, host: 'a.example.com', https: true },
+    ];
+    await svc.run(app({ serviceDomains: https }), 'deploy');
+    expect(ensureAcmeResolver).toHaveBeenCalledTimes(1);
+    expect(ensureAcmeResolver).toHaveBeenCalledWith(
+      docker,
+      expect.objectContaining({ acmeEmail: 'a@b.c' }),
+    );
+
+    ensureAcmeResolver.mockClear();
+    await svc.run(app({ serviceDomains: https }), 'stop');
+    await svc.run(
+      app({ serviceDomains: [{ ...https[0], https: false }] }),
+      'deploy',
+    );
+    expect(ensureAcmeResolver).not.toHaveBeenCalled();
+
+    // a failing check never fails the deploy
+    ensureAcmeResolver.mockRejectedValueOnce(new Error('pull failed'));
+    await svc.run(app({ serviceDomains: https }), 'deploy');
+    expect(lastUpdate().status).toBe('running');
   });
 });
 

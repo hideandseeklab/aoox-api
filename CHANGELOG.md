@@ -8,6 +8,12 @@ Versions below 1.0.0 may include breaking changes in a minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Setting a custom domain on the self-hosted registry no longer leaves Traefik serving its built-in certificate (`docker push` failing with `x509: certificate is valid for ….traefik.default`) when the proxy was provisioned before the ACME email was set. The same hole existed for application https domains, database admin app hosts and stack domains; a shared `ProxyService.ensureAcmeResolver` now recreates a running proxy that lacks the Let's Encrypt resolver (or has another email) once, before labels that need it are applied (routed apps are down for a few seconds). Responses of `PATCH /registries/:id/domain`, `POST /applications/:id/domains` and `PATCH .../domains/:domainId` gain an additive `proxyRecreated`; deploys of apps and stacks with an https host repair an already-affected proxy too.
+- The registry domain error without an ACME email now says where to set it.
+- `GET /proxy` and `GET /servers/:id/proxy` return `acmeResolverEmail` (the ACME email the running proxy was created with) so a proxy that runs without Let's Encrypt can be told apart from one that is configured for it.
+
 ## [0.1.2] - 2026-11-24
 
 Fixes scheduled jobs running several times per tick, stops panel updates from pulling or recreating the panel's own PostgreSQL, makes application logs in Docker Swarm service mode fail closed, and bounds the backup destination helpers so an unreachable S3 destination can no longer hang deletes or tests.
