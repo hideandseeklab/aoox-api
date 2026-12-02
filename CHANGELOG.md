@@ -8,6 +8,10 @@ Versions below 1.0.0 may include breaking changes in a minor release.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-02
+
+Moves the reverse proxy read timeout from an environment variable to a setting stored in the panel, for the host proxy and for each remote server proxy.
+
 ### Added
 
 - The proxy read timeout (Traefik entrypoint `respondingTimeouts.readTimeout`, 60 s by default, the cause of `unknown: Client Closed Request` on large registry layer pushes through a domain) is now a panel setting stored in the database instead of an env variable: a single-row `proxy_settings` table for the host proxy and a nullable `servers.proxy_read_timeout_seconds` column per remote server proxy (migration `ProxyReadTimeout`, additive). Precedence: stored value, then env `PROXY_READ_TIMEOUT` (old installs behave as before), then Traefik's default.
@@ -841,7 +845,8 @@ Read before upgrading; back up first (Settings → Infrastructure → Instance b
 - Monitoring with metrics history, disk cleanup tooling, and project/instance export-import for
   backup and migration between hosts.
 
-[Unreleased]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hideandseeklab/aoox-api/compare/v0.1.0...v0.1.1
