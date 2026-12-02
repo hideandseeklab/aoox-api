@@ -26,6 +26,7 @@ export class ProxyStatusController {
     } catch (err) {
       if (!isDaemonConnectError(err)) throw err;
       const s = this.proxy.localSettings;
+      const configured = this.proxy.effectiveReadTimeout(s);
       return {
         installed: false,
         running: false,
@@ -38,7 +39,8 @@ export class ProxyStatusController {
         customCerts: false,
         dnsChallenge: false,
         readTimeout: null,
-        configuredReadTimeout: this.proxy.readTimeoutSeconds,
+        configuredReadTimeout: configured.seconds,
+        readTimeoutSource: configured.source,
         unreachable: daemonUnreachableReason(err),
       };
     }

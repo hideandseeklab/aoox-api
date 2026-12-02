@@ -22,6 +22,7 @@ import { InstanceUpdateModule } from './modules/instance-update/instance-update.
 import { DnsProviderModule } from './modules/dns-provider/dns-provider.module';
 import { InboxFeedModule } from './modules/inbox/inbox-feed.module';
 import { ProxyDnsModule } from './modules/proxy-dns/proxy-dns.module';
+import { ProxyReadTimeoutModule } from './modules/proxy-read-timeout/proxy-read-timeout.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { InvitationModule } from './modules/invitation/invitation.module';
 import { DatabaseMountModule } from './modules/database-mount/database-mount.module';
@@ -90,6 +91,7 @@ import { VolumeBackupModule } from './modules/volume-backup/volume-backup.module
     InboxFeedModule,
     DnsProviderModule,
     ProxyDnsModule,
+    ProxyReadTimeoutModule,
     OnboardingModule,
     InstanceBackupModule,
     InstanceUpdateModule,

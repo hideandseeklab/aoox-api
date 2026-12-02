@@ -5,26 +5,7 @@ import {
   Max,
   MaxLength,
   Min,
-  Validate,
-  ValidatorConstraint,
-  ValidatorConstraintInterface,
 } from 'class-validator';
-import { parseReadTimeoutSeconds } from '../proxy/read-timeout';
-
-/** Empty clears the setting; anything else must parse to 1-86400 seconds. */
-@ValidatorConstraint({ name: 'isProxyReadTimeout', async: false })
-export class ReadTimeoutConstraint implements ValidatorConstraintInterface {
-  validate(value: unknown): boolean {
-    return (
-      typeof value === 'string' &&
-      (value.trim() === '' || parseReadTimeoutSeconds(value) !== null)
-    );
-  }
-
-  defaultMessage(): string {
-    return 'proxyReadTimeout must be whole seconds (300) or a duration (300s, 5m) between 1 and 86400 seconds, or empty';
-  }
-}
 
 /**
  * Every field is optional and independent: omitted = leave that variable
@@ -66,10 +47,7 @@ export class UpdateInstanceEnvDto {
   @MaxLength(253)
   registryPublicHost?: string;
 
-  /** Whole seconds (`300`) or a duration (`300s`, `5m`, `1h`), 1-86400 s; empty = Traefik's default. */
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  @Validate(ReadTimeoutConstraint)
-  proxyReadTimeout?: string;
+  // `proxyReadTimeout` used to be here; it now lives in the database (Proxy
+  // settings, PUT /proxy/read-timeout). Sending it is rejected by the global
+  // whitelist validation (400).
 }

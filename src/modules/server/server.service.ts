@@ -21,6 +21,8 @@ export interface ServerDto {
   proxyHttpsPort: number;
   acmeEmail: string | null;
   acmeStaging: boolean;
+  /** Stored read timeout of the proxy (seconds); null = env/default. */
+  proxyReadTimeoutSeconds: number | null;
   /** Result of the periodic reachability check, read from the row (no live call). */
   health: {
     status: 'unknown' | 'up' | 'down';
@@ -66,6 +68,7 @@ export class ServerService {
       proxyHttpsPort: s.proxyHttpsPort,
       acmeEmail: s.acmeEmail,
       acmeStaging: s.acmeStaging,
+      proxyReadTimeoutSeconds: s.proxyReadTimeoutSeconds ?? null,
       health: {
         status: s.healthStatus,
         checkedAt: s.healthCheckedAt,

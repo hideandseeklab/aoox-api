@@ -2,19 +2,20 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { UpdateInstanceEnvDto } from './update-instance-env.dto';
 
-const errors = (v: unknown) =>
-  validateSync(plainToInstance(UpdateInstanceEnvDto, { proxyReadTimeout: v }));
+const check = (body: object) =>
+  validateSync(plainToInstance(UpdateInstanceEnvDto, body), {
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
 
-describe('UpdateInstanceEnvDto proxyReadTimeout', () => {
-  it.each(['300', '300s', '5m', '1h', ''])('accepts %p', (v) => {
-    expect(errors(v)).toHaveLength(0);
-  });
-  it.each(['0', '86401', 'abc', '1.5', '5 m'])('rejects %p', (v) => {
-    expect(errors(v)).toHaveLength(1);
-  });
+describe('UpdateInstanceEnvDto', () => {
   it('is optional', () => {
-    expect(
-      validateSync(plainToInstance(UpdateInstanceEnvDto, {})),
-    ).toHaveLength(0);
+    expect(check({})).toHaveLength(0);
+  });
+
+  it('rejects proxyReadTimeout: it moved to the proxy settings (database)', () => {
+    const errors = check({ proxyReadTimeout: '5m' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].constraints).toHaveProperty('whitelistValidation');
   });
 });

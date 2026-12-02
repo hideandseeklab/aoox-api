@@ -52,6 +52,13 @@ export class Server {
   @Column({ name: 'acme_staging', default: false })
   acmeStaging: boolean;
 
+  /**
+   * Traefik entrypoint read timeout for this server's proxy (seconds). Null =
+   * not set here: env `PROXY_READ_TIMEOUT`, then Traefik's default (60 s).
+   */
+  @Column({ name: 'proxy_read_timeout_seconds', type: 'int', nullable: true })
+  proxyReadTimeoutSeconds: number | null;
+
   /** Last result of the periodic reachability check (ServerHealthService). */
   @Column({ name: 'health_status', type: 'varchar', default: 'unknown' })
   healthStatus: ServerHealthStatus;
@@ -84,6 +91,7 @@ export function proxySettingsOf(server: Server): {
   acmeEmail: string | null;
   acmeStaging: boolean;
   serverId: string;
+  readTimeout: number | null;
 } {
   return {
     serverId: server.id,
@@ -91,5 +99,6 @@ export function proxySettingsOf(server: Server): {
     httpsPort: server.proxyHttpsPort,
     acmeEmail: server.acmeEmail,
     acmeStaging: server.acmeStaging,
+    readTimeout: server.proxyReadTimeoutSeconds ?? null,
   };
 }

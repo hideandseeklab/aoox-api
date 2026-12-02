@@ -8,6 +8,15 @@ Versions below 1.0.0 may include breaking changes in a minor release.
 
 ## [Unreleased]
 
+### Added
+
+- The proxy read timeout (Traefik entrypoint `respondingTimeouts.readTimeout`, 60 s by default, the cause of `unknown: Client Closed Request` on large registry layer pushes through a domain) is now a panel setting stored in the database instead of an env variable: a single-row `proxy_settings` table for the host proxy and a nullable `servers.proxy_read_timeout_seconds` column per remote server proxy (migration `ProxyReadTimeout`, additive). Precedence: stored value, then env `PROXY_READ_TIMEOUT` (old installs behave as before), then Traefik's default.
+- `PUT /proxy/read-timeout` (owner, `{seconds: 1-86400 | null, serverId?, acceptProxyRestart?}`) and `GET /proxy/read-timeout?serverId=` (owner/admin). Saving on a running proxy needs `acceptProxyRestart: true`, otherwise 409 `{code: 'proxy-restart-required'}`; the proxy is recreated keeping ports, ACME, volumes and the DNS-01 binding, and a failed recreate restores the previous value (502). A stopped or missing proxy only saves. The proxy status (`GET /proxy`, `GET /servers/:id/proxy`) now reports `configuredReadTimeout` as the effective value plus `readTimeoutSource` (`db`, `env` or `default`); `GET /servers` carries `proxyReadTimeoutSeconds`.
+
+### Changed
+
+- `PATCH /instance/env` no longer accepts `proxyReadTimeout` (400, unknown property) and `GET /instance/env` no longer returns it; use the proxy read timeout endpoint. The `PROXY_READ_TIMEOUT` compose passthrough stays as the fallback.
+
 ## [0.1.3] - 2026-12-01
 
 Repairs a reverse proxy that runs without the Let's Encrypt resolver (the cause of `docker push` failing with `x509: certificate is valid for ….traefik.default` after setting a registry domain) before https hosts are labelled and at API start, and makes the registry routes answer 503 with a clear message instead of a bare 500 while the registry restarts.

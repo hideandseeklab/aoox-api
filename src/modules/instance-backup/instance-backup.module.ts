@@ -5,6 +5,7 @@ import { DatabaseBackupModule } from '../database-backup/database-backup.module'
 import { DockerModule } from '../docker/docker.module';
 import { JobModule } from '../job/job.module';
 import { NotificationModule } from '../notification/notification.module';
+import { ProxyModule } from '../proxy/proxy.module';
 import { ServerModule } from '../server/server.module';
 import { VolumeBackupModule } from '../volume-backup/volume-backup.module';
 import { CreateInstanceBackupController } from './create-instance-backup/create-instance-backup.controller';
@@ -29,6 +30,7 @@ import { RestoreInstanceUploadController } from './restore-instance-upload/resto
     VolumeBackupModule,
     JobModule,
     NotificationModule,
+    ProxyModule,
     ServerModule,
   ],
   controllers: [

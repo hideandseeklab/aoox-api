@@ -20,6 +20,7 @@ import { decryptSecret } from '../docker/secret.util';
 import { composeLabels, DockerService } from '../docker/docker.service';
 import { JobSchedulerService } from '../job/job-scheduler.service';
 import { NotificationService } from '../notification/notification.service';
+import { ProxyHostSettingsService } from '../proxy/proxy-host-settings.service';
 import { RemoteDockerService } from '../server/remote-docker.service';
 import { VolumeBackupSchedulerService } from '../volume-backup/volume-backup-scheduler.service';
 import {
@@ -85,6 +86,7 @@ export class InstanceBackupService {
     private readonly jobScheduler: JobSchedulerService,
     private readonly backupScheduler: BackupSchedulerService,
     private readonly volumeScheduler: VolumeBackupSchedulerService,
+    private readonly proxySettings: ProxyHostSettingsService,
   ) {}
 
   /** `DataSource.query` is `any`-typed; every raw statement goes through here. */
@@ -347,6 +349,8 @@ export class InstanceBackupService {
     await this.backupScheduler.reloadAll();
     await this.volumeScheduler.reloadAll();
     this.remote.forgetAll();
+    // The restored rows may hold another proxy read timeout than the cached one.
+    await this.proxySettings.reload();
   }
 
   async download(

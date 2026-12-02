@@ -304,6 +304,7 @@ export class PanelDomainService {
         httpsPort: this.proxy.httpsPort,
         acmeEmail,
         acmeStaging: this.proxy.localSettings.acmeStaging,
+        readTimeout: this.proxy.hostReadTimeout,
       });
     } else if (acmeEmail) {
       // Running but without the `le` resolver (provisioned earlier with no

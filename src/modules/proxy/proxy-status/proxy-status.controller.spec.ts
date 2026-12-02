@@ -11,7 +11,7 @@ function controller(status: jest.Mock) {
   const proxy = {
     status,
     localSettings: { httpPort: 80, httpsPort: 443, acmeEmail: 'a@b.test' },
-    readTimeoutSeconds: null,
+    effectiveReadTimeout: () => ({ seconds: 300, source: 'db' }),
   } as unknown as ProxyService;
   return new ProxyStatusController(proxy);
 }
@@ -35,6 +35,8 @@ describe('ProxyStatusController', () => {
       httpPort: 80,
       httpsPort: 443,
       acmeEmail: 'a@b.test',
+      configuredReadTimeout: 300,
+      readTimeoutSource: 'db',
       unreachable: 'connect ENOENT /x.sock',
     });
   });

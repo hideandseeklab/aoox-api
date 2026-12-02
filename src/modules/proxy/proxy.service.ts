@@ -89,9 +89,16 @@ export interface ProxyStatus {
    * null = Traefik's default (60 s) or not installed.
    */
   readTimeout: number | null;
-  /** `PROXY_READ_TIMEOUT` as configured on the panel (null = default); applied on the next (re)provision. */
+  /**
+   * The effective configured value (settings stored in the database, else env
+   * `PROXY_READ_TIMEOUT`; null = Traefik default); applied on the next (re)provision.
+   */
   configuredReadTimeout: number | null;
+  /** Where `configuredReadTimeout` comes from. */
+  readTimeoutSource: ReadTimeoutSource;
 }
+
+export type ReadTimeoutSource = 'db' | 'env' | 'default';
 
 /** Ports and ACME for one proxy: env for the aoox host, a row for remote servers. */
 export interface ProxySettings {
@@ -103,6 +110,12 @@ export interface ProxySettings {
   serverId?: string | null;
   /** Set by callers that built labels for a proxy that really has `le-dns`. */
   dnsChallenge?: boolean;
+  /**
+   * Read timeout stored for this proxy (seconds; host: `proxy_settings`, server:
+   * its row). null/undefined = not set there: env `PROXY_READ_TIMEOUT`, then
+   * Traefik's default.
+   */
+  readTimeout?: number | null;
 }
 
 /** Valid middleware refs of a domain, in order, without repeats. */
@@ -177,7 +190,37 @@ export class ProxyService {
       acmeEmail: this.acmeEmail,
       acmeStaging: this.config.get<string>('PROXY_ACME_STAGING') === 'true',
       serverId: null,
+      readTimeout: this.hostReadTimeout,
     };
+  }
+
+  /**
+   * Host proxy read timeout stored in the database (seconds, null = unset).
+   * Kept in memory so `localSettings` stays synchronous; loaded at boot and
+   * updated on save by ProxyHostSettingsService.
+   */
+  hostReadTimeout: number | null = null;
+
+  /** DB value, else env, else Traefik's default - for one proxy's settings. */
+  effectiveReadTimeout(
+    settings: Pick<ProxySettings, 'readTimeout' | 'serverId'>,
+  ): {
+    seconds: number | null;
+    source: ReadTimeoutSource;
+  } {
+    // A hand-built host settings object that never set `readTimeout` (undefined,
+    // no server) still gets the stored host value instead of silently dropping it.
+    const stored =
+      settings.readTimeout === undefined && !settings.serverId
+        ? this.hostReadTimeout
+        : settings.readTimeout;
+    if (stored != null) {
+      return { seconds: stored, source: 'db' };
+    }
+    const env = this.readTimeoutSeconds;
+    return env !== null
+      ? { seconds: env, source: 'env' }
+      : { seconds: null, source: 'default' };
   }
 
   /** `PROXY_READ_TIMEOUT` in seconds, null = not set / invalid (Traefik default). Warns on an invalid value, never throws. */
@@ -214,6 +257,7 @@ export class ProxyService {
   ): Promise<ProxyStatus> {
     const c = await docker.findContainerByName(PROXY_CONTAINER);
     const inspect = c ? await docker.engine.inspectContainer(c.Id) : null;
+    const configured = this.effectiveReadTimeout(settings);
     return {
       installed: !!c,
       running: c?.State === 'running',
@@ -228,7 +272,8 @@ export class ProxyService {
         ? ProxyService.supportsDnsChallenge(inspect)
         : false,
       readTimeout: inspect ? readTimeoutOf(inspect) : null,
-      configuredReadTimeout: this.readTimeoutSeconds,
+      configuredReadTimeout: configured.seconds,
+      readTimeoutSource: configured.source,
     };
   }
 
@@ -289,6 +334,11 @@ export class ProxyService {
       acmeEmail: email ? email.slice(`${prefix}email=`.length) : null,
       acmeStaging: !!caserver && caserver.includes('staging'),
       serverId: fallback.serverId,
+      // Never read back from the container: the stored value is the truth, so
+      // every recreate (ACME, certificates, DNS-01, swarm) keeps it.
+      ...(fallback.readTimeout !== undefined
+        ? { readTimeout: fallback.readTimeout }
+        : {}),
     };
   }
 
@@ -420,6 +470,27 @@ export class ProxyService {
     return true;
   }
 
+  /**
+   * Recreates a RUNNING proxy so a changed read timeout (already in
+   * `fallback.readTimeout`) applies: ports and ACME are read back from the
+   * container like the other recreates; ACME/certs volumes and the DNS-01
+   * binding survive. Returns false (touching nothing) when it is not running.
+   */
+  async recreateWithReadTimeout(
+    docker: DockerHandle,
+    fallback: ProxySettings,
+  ): Promise<boolean> {
+    const c = await docker.findContainerByName(PROXY_CONTAINER);
+    if (!c || c.State !== 'running') return false;
+    const inspect = await docker.engine.inspectContainer(c.Id);
+    if (!inspect) return false;
+    await this.provisionOn(docker, ProxyService.settingsOf(inspect, fallback));
+    this.logger.log(
+      `Proxy on ${docker.engine.target} recreated to apply the read timeout`,
+    );
+    return true;
+  }
+
   /** Creates the network + acme volume and starts Traefik on `docker` (local host or a remote server). */
   async provisionOn(
     docker: DockerHandle,
@@ -464,7 +535,7 @@ export class ProxyService {
     ];
     // Static config: how long a client may take to send a whole request
     // (body included). Same value on every proxy this panel provisions.
-    const readTimeout = this.readTimeoutSeconds;
+    const readTimeout = this.effectiveReadTimeout(settings).seconds;
     if (readTimeout !== null) cmd.push(...readTimeoutFlags(readTimeout));
     const email = settings.acmeEmail;
     if (email) {
